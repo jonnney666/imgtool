@@ -52,6 +52,8 @@ input[type=color]{width:46px;height:34px;border:none;background:none;padding:0;}
 .thumb .x{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;border:none;font-size:13px;line-height:20px;padding:0;}
 .thumb .mv{position:absolute;bottom:2px;width:22px;height:20px;border-radius:6px;background:rgba(0,0,0,.55);color:#fff;border:none;font-size:12px;padding:0;}
 .thumb .mv.l{left:2px;} .thumb .mv.r{right:2px;}
+.cell{display:flex;flex-direction:column;align-items:center;gap:3px;width:74px;}
+.cap{font-size:11px;color:var(--sub);text-align:center;line-height:1.2;max-width:74px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .hint{font-size:12px;color:var(--sub);margin:8px 2px 0;}
 .result{margin-top:12px;}
 .result img{max-width:100%;border-radius:12px;border:1px solid var(--line);}
@@ -324,9 +326,12 @@ $('#fileComp').onchange=async e=>{
 function renderComp(){
   const box=$('#thumbsComp'); box.innerHTML='';
   state.compress.forEach((it,i)=>{
+    const cell=document.createElement('div'); cell.className='cell';
     const d=document.createElement('div'); d.className='thumb';
     d.innerHTML=`<img src="${it.url}"><button class="x" data-i="${i}">✕</button>`;
-    box.appendChild(d);
+    const cap=document.createElement('div'); cap.className='cap'; cap.textContent=fmt(it.orig);
+    cell.appendChild(d); cell.appendChild(cap);
+    box.appendChild(cell);
   });
   box.querySelectorAll('.x').forEach(b=>b.onclick=()=>{state.compress.splice(+b.dataset.i,1);renderComp();});
 }
