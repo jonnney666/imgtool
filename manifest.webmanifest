@@ -1,0 +1,14 @@
+{
+  "name": "图工坊 - 图片拼接压缩",
+  "short_name": "图工坊",
+  "description": "iPhone 可用的图片拼接与压缩工具，全程本地处理",
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f5f7",
+  "theme_color": "#0a84ff",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
