@@ -24,6 +24,7 @@ body{
   padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 12px);
   -webkit-text-size-adjust:100%;
 }
+img{-webkit-touch-callout:default;}
 .wrap{max-width:560px;margin:0 auto;padding:14px 14px 0;}
 h1{font-size:20px;margin:6px 2px 2px;font-weight:700;display:flex;align-items:center;gap:8px;}
 h1 .logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#0a84ff,#5ac8fa);
@@ -61,9 +62,25 @@ input[type=color]{width:46px;height:34px;border:none;background:none;padding:0;}
 .item .ti{flex:1;min-width:0;}
 .item .tn{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .item .ts{font-size:12px;color:var(--sub);}
-.tag{font-size:12px;padding:6px 10px;border-radius:8px;background:#e3f9ea;color:#1a8a3a;text-decoration:none;font-weight:600;}
+.mini{width:48px;height:48px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex-shrink:0;}
+.tag{border:none;font-size:12px;padding:6px 10px;border-radius:8px;background:#e3f9ea;color:#1a8a3a;font-weight:600;cursor:pointer;flex-shrink:0;text-decoration:none;}
 .center{text-align:center;}
 .muted{color:var(--sub);font-size:13px;}
+
+/* 拼接实时预览 */
+.pv{display:none;flex-wrap:wrap;gap:8px;margin-top:12px;padding:10px;background:#fafafa;border:1px dashed var(--line);border-radius:12px;overflow:auto;max-height:46vh;}
+.pv.col{flex-direction:column;align-items:center;}
+.pv.row{flex-direction:row;align-items:flex-start;justify-content:center;}
+.pv-item{position:relative;line-height:0;}
+.pv-item img{display:block;border-radius:8px;border:1px solid var(--line);background:#fff;}
+.scale-label{position:absolute;top:4px;left:4px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:2px 6px;border-radius:6px;line-height:1.2;}
+.pv-handle{position:absolute;right:2px;bottom:2px;width:30px;height:30px;border-radius:8px;background:var(--blue);color:#fff;font-size:15px;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:grab;box-shadow:0 1px 4px rgba(0,0,0,.3);}
+
+/* 全屏查看（长按保存到相册） */
+#viewer{display:none;position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:50;flex-direction:column;align-items:center;justify-content:center;padding:20px;}
+#viewer img{max-width:100%;max-height:74vh;border-radius:10px;}
+#viewer p{color:#fff;font-size:13px;margin:14px 0 8px;text-align:center;}
+#viewer button{background:#fff;color:#111;border:none;border-radius:10px;padding:10px 24px;font-size:15px;font-weight:600;}
 </style>
 </head>
 <body>
@@ -97,6 +114,8 @@ input[type=color]{width:46px;height:34px;border:none;background:none;padding:0;}
       <div class="row" style="display:flex;gap:10px;align-items:center;">
         <input type="color" id="bg" value="#ffffff"><span class="muted">用于拼接处的留白</span>
       </div>
+      <p class="hint" id="previewHint" style="display:none">拖动每张图右下角 ↘ 手柄可单独缩放该图（100% = 原尺寸），让大小不一的图片拼接后更协调。</p>
+      <div class="pv" id="stitchPreview"></div>
       <div style="height:12px"></div>
       <button class="btn" id="doStitch">拼接并预览</button>
     </div>
@@ -104,7 +123,9 @@ input[type=color]{width:46px;height:34px;border:none;background:none;padding:0;}
     <div class="card" id="stitchOut" style="display:none">
       <div class="result"><img id="stitchImg" alt=""></div>
       <div class="stat"><span>尺寸</span><b id="stitchSize">-</b></div>
-      <button class="btn sec" id="dlStitch">下载拼接图</button>
+      <p class="hint">长按上面的图片可直接「存储图像」到相册，或点下方按钮。</p>
+      <div style="height:8px"></div>
+      <button class="btn" id="saveStitch">保存到相册</button>
     </div>
   </section>
 
@@ -136,11 +157,20 @@ input[type=color]{width:46px;height:34px;border:none;background:none;padding:0;}
     </div>
     <div class="card" id="compOut" style="display:none">
       <div id="compList"></div>
-      <button class="btn sec" id="dlAll">下载全部</button>
+      <p class="hint">点图片可全屏查看，长按「存储图像」到相册；或点每张右侧「保存到相册」。</p>
+      <div style="height:8px"></div>
+      <button class="btn sec" id="dlAll">保存全部到相册</button>
     </div>
   </section>
 
   <p class="center muted" style="margin:6px 0 16px">在 iPhone Safari 打开本页 → 点「分享」→「添加到主屏幕」即可像 App 使用。</p>
+</div>
+
+<!-- 全屏查看器 -->
+<div id="viewer">
+  <img id="viewerImg" alt="">
+  <p>长按图片 → 选择「存储图像」即可保存到相册</p>
+  <button id="viewerClose">关闭</button>
 </div>
 
 <script>
@@ -153,13 +183,14 @@ $$('.tab').forEach(t=>t.onclick=()=>{
   $$('.panel').forEach(x=>x.classList.remove('on'));
   t.classList.add('on');
   $('#'+t.dataset.tab).classList.add('on');
+  if(t.dataset.tab==='stitch') renderPreview();
 });
 
 // 拼接方向
 let dir='v';
 $('#dirSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{
   $('#dirSeg').querySelectorAll('button').forEach(x=>x.classList.remove('on'));
-  b.classList.add('on'); dir=b.dataset.dir;
+  b.classList.add('on'); dir=b.dataset.dir; renderPreview();
 });
 $('#gap').oninput=()=>$('#gapVal').textContent=$('#gap').value;
 $('#quality').oninput=()=>$('#qVal').textContent=$('#quality').value;
@@ -186,19 +217,20 @@ async function loadBitmap(file){
 }
 
 const state={stitch:[],compress:[]};
+let currentStitchBlob=null;
 
 // ---------- 拼接 ----------
 $('#pickStitch').onclick=()=>$('#fileStitch').click();
 $('#fileStitch').onchange=async e=>{
   for(const f of [...e.target.files]){
     const bmp=await loadBitmap(f);
-    state.stitch.push({bmp,name:f.name,url:URL.createObjectURL(f)});
+    state.stitch.push({bmp,name:f.name,url:URL.createObjectURL(f),scale:1});
   }
   renderStitch(); e.target.value='';
 };
 function renderStitch(){
   const box=$('#thumbsStitch'); box.innerHTML='';
-  if(!state.stitch.length){$('#hintStitch').textContent='还没有图片，点上面按钮选择。';return;}
+  if(!state.stitch.length){$('#hintStitch').textContent='还没有图片，点上面按钮选择。';renderPreview();return;}
   $('#hintStitch').textContent='按选择顺序排列，可用 ▶◀ 调整先后。';
   state.stitch.forEach((it,i)=>{
     const d=document.createElement('div'); d.className='thumb';
@@ -208,25 +240,77 @@ function renderStitch(){
   box.querySelectorAll('.x').forEach(b=>b.onclick=()=>{state.stitch.splice(+b.dataset.i,1);renderStitch();});
   box.querySelectorAll('.mv.l').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(i>0){[state.stitch[i-1],state.stitch[i]]=[state.stitch[i],state.stitch[i-1]];renderStitch();}});
   box.querySelectorAll('.mv.r').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(i<state.stitch.length-1){[state.stitch[i+1],state.stitch[i]]=[state.stitch[i],state.stitch[i+1]];renderStitch();}});
+  renderPreview();
 }
+
+// 实时预览（可拖动缩放每张图）
+function renderPreview(){
+  const pv=$('#stitchPreview');
+  if(!state.stitch.length){ pv.style.display='none'; $('#previewHint').style.display='none'; return; }
+  pv.style.display='flex'; $('#previewHint').style.display='block';
+  pv.innerHTML='';
+  pv.className='pv '+(dir==='v'?'col':'row');
+  const sizes=state.stitch.map(it=>({w:it.bmp.width*it.scale, h:it.bmp.height*it.scale}));
+  const maxW=Math.max(...sizes.map(s=>s.w));
+  const containerW=pv.clientWidth||300;
+  state.stitch.forEach((it,i)=>{
+    const item=document.createElement('div'); item.className='pv-item';
+    const img=document.createElement('img'); img.src=it.url; img.draggable=false;
+    img.style.width=(sizes[i].w/maxW*containerW)+'px';
+    const lab=document.createElement('div'); lab.className='scale-label'; lab.textContent=Math.round(it.scale*100)+'%';
+    const handle=document.createElement('div'); handle.className='pv-handle'; handle.textContent='⤡';
+    item.appendChild(img); item.appendChild(lab); item.appendChild(handle);
+    pv.appendChild(item);
+
+    let startX=0,startScale=1,startW=0,moved=false;
+    handle.addEventListener('pointerdown',e=>{
+      e.preventDefault(); e.stopPropagation();
+      startX=e.clientX; startScale=it.scale; startW=sizes[i].w/maxW*containerW; moved=false;
+      try{handle.setPointerCapture(e.pointerId);}catch(_){}
+      const move=ev=>{
+        const dx=ev.clientX-startX; if(Math.abs(dx)>2) moved=true;
+        let ns=startScale+dx/160; ns=Math.max(0.2,Math.min(4,ns));
+        it.scale=ns; lab.textContent=Math.round(ns*100)+'%';
+        img.style.width=(startW*(ns/startScale))+'px';
+      };
+      const up=()=>{
+        handle.removeEventListener('pointermove',move);
+        handle.removeEventListener('pointerup',up);
+        handle.removeEventListener('pointercancel',up);
+        if(moved) renderPreview();
+      };
+      handle.addEventListener('pointermove',move);
+      handle.addEventListener('pointerup',up);
+      handle.addEventListener('pointercancel',up);
+    });
+  });
+}
+
 $('#doStitch').onclick=()=>{
   if(state.stitch.length<2){alert('请至少选择 2 张图片');return;}
   const gap=+$('#gap').value, bg=$('#bg').value;
   const imgs=state.stitch.map(s=>s.bmp);
+  const sz=state.stitch.map(s=>({w:s.bmp.width*s.scale, h:s.bmp.height*s.scale}));
   let W=0,H=0;
-  if(dir==='v'){ W=Math.max(...imgs.map(i=>i.width)); H=imgs.reduce((a,i)=>a+i.height,0)+gap*(imgs.length-1); }
-  else{ H=Math.max(...imgs.map(i=>i.height)); W=imgs.reduce((a,i)=>a+i.width,0)+gap*(imgs.length-1); }
-  const c=document.createElement('canvas'); c.width=W; c.height=H;
-  const ctx=c.getContext('2d');
-  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+  if(dir==='v'){ W=Math.max(...sz.map(s=>s.w)); H=sz.reduce((a,s)=>a+s.h,0)+gap*(sz.length-1); }
+  else { H=Math.max(...sz.map(s=>s.h)); W=sz.reduce((a,s)=>a+s.w,0)+gap*(sz.length-1); }
+  const c=document.createElement('canvas'); c.width=Math.round(W); c.height=Math.round(H);
+  const ctx=c.getContext('2d'); ctx.fillStyle=bg; ctx.fillRect(0,0,c.width,c.height);
   let x=0,y=0;
-  for(const im of imgs){ ctx.drawImage(im,x,y); if(dir==='v') y+=im.height+gap; else x+=im.width+gap; }
-  const url=c.toDataURL('image/png');
-  $('#stitchImg').src=url;
-  $('#stitchSize').textContent=W+' × '+H+' px';
-  $('#stitchOut').style.display='block';
-  $('#dlStitch').onclick=()=>download(url,'拼接图.png');
+  for(let i=0;i<imgs.length;i++){
+    ctx.drawImage(imgs[i],x,y,Math.round(sz[i].w),Math.round(sz[i].h));
+    if(dir==='v') y+=Math.round(sz[i].h)+gap; else x+=Math.round(sz[i].w)+gap;
+  }
+  c.toBlob(blob=>{
+    const url=URL.createObjectURL(blob);
+    $('#stitchImg').src=url;
+    $('#stitchSize').textContent=c.width+' × '+c.height+' px';
+    $('#stitchOut').style.display='block';
+    currentStitchBlob=blob;
+    $('#stitchOut').scrollIntoView({behavior:'smooth',block:'nearest'});
+  },'image/png');
 };
+$('#saveStitch').onclick=()=>{ if(currentStitchBlob) saveImagesToAlbum([{blob:currentStitchBlob,name:'拼接图.png'}]); };
 
 // ---------- 压缩 ----------
 $('#pickComp').onclick=()=>$('#fileComp').click();
@@ -259,7 +343,6 @@ $('#doComp').onclick=async ()=>{
     c.getContext('2d').drawImage(it.bmp,0,0,w,h);
     let q, blob;
     if(targetKB>0){
-      // 二分搜索质量，使每张体积尽量接近目标 KB
       const target=targetKB*1024;
       let lo=0.05, hi=1.0, best=null;
       for(let i=0;i<8;i++){
@@ -277,17 +360,38 @@ $('#doComp').onclick=async ()=>{
     }
     const url=URL.createObjectURL(blob), after=blob.size;
     const pct=Math.round((1-after/it.orig)*100);
-    results.push({name:it.name,url});
+    const fname=it.name.replace(/\.\w+$/,'')+'_c.jpg';
+    results.push({name:fname,blob});
     const row=document.createElement('div'); row.className='item';
-    row.innerHTML=`<div class="ti"><div class="tn">${it.name}</div><div class="ts">${fmt(it.orig)} → ${fmt(after)} · 省 ${pct}%</div></div><a class="tag" href="${url}" download="${it.name.replace(/\.\w+$/,'')}_c.jpg">下载</a>`;
+    const ti=document.createElement('div'); ti.className='ti';
+    ti.innerHTML=`<div class="tn">${it.name}</div><div class="ts">${fmt(it.orig)} → ${fmt(after)} · 省 ${pct}%</div>`;
+    const pv=document.createElement('img'); pv.className='mini'; pv.src=url; pv.onclick=()=>openViewer(url);
+    const btn=document.createElement('button'); btn.className='tag'; btn.textContent='保存到相册';
+    btn.onclick=()=>saveImagesToAlbum([{blob,name:fname}]);
+    row.appendChild(pv); row.appendChild(ti); row.appendChild(btn);
     list.appendChild(row);
   }
   $('#compOut').style.display='block';
-  $('#dlAll').onclick=()=>results.forEach(r=>{const a=document.createElement('a');a.href=r.url;a.download=r.name.replace(/\.\w+$/,'')+'_c.jpg';a.click();});
+  $('#dlAll').onclick=()=>saveImagesToAlbum(results.map(r=>({blob:r.blob,name:r.name})));
+  $('#compOut').scrollIntoView({behavior:'smooth',block:'nearest'});
 };
 
+// ---------- 保存到相册（系统分享面板 / 长按）----------
+async function saveImagesToAlbum(items){
+  if(!items.length) return;
+  const files=items.map(it=>new File([it.blob],it.name,{type:it.blob.type||'image/png'}));
+  if(navigator.canShare && navigator.canShare({files})){
+    try{ await navigator.share({files,title:'图工坊导出'}); return; }
+    catch(e){ if(e && e.name==='AbortError') return; }
+  }
+  // 回退：单张直接全屏查看，长按保存；多张提示
+  if(items.length===1){ openViewer(URL.createObjectURL(items[0].blob)); }
+  else { alert('当前环境不支持直接批量保存，请逐张点击图片后长按「存储图像」到相册。'); }
+}
+function openViewer(url){ $('#viewerImg').src=url; $('#viewer').style.display='flex'; }
+$('#viewerClose').onclick=()=>{ $('#viewer').style.display='none'; };
+
 function fmt(b){return b>1048576?(b/1048576).toFixed(2)+' MB':(b/1024).toFixed(1)+' KB';}
-function download(url,name){const a=document.createElement('a');a.href=url;a.download=name;a.click();}
 
 // PWA 离线支持
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
